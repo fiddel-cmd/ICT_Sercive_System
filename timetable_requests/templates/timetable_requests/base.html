@@ -22,15 +22,32 @@
         .badge-approved_pending_update, .badge-confirmed_in_unitime { background: #d1fae5; }
         .badge-rejected, .badge-cancelled { background: #fee2e2; }
         form.inline { display: inline; }
+        .nav-form { margin: 0; }
+        .nav-form button { background: none; border: 0; color: #fff; cursor: pointer; font: inherit; padding: 0; text-decoration: underline; }
+        .auth-card { max-width: 24rem; margin: 3rem auto; }
+        .auth-card p { margin: .75rem 0; }
+        .auth-card input[type=text], .auth-card input[type=password] { width: 100%; padding: .5rem; box-sizing: border-box; }
+        .errorlist { color: #b91c1c; list-style: none; padding: 0; margin: .25rem 0; }
     </style>
 </head>
 <body>
     <nav>
         <a href="{% url 'timetable_request_home' %}">Timetable Requests</a>
-        <a href="{% url 'timetable_request_create' %}">Submit a request</a>
-        <a href="{% url 'timetable_request_list' %}">My requests</a>
+        {% if user.is_authenticated %}
+            <a href="{% url 'timetable_request_create' %}">Submit a request</a>
+            <a href="{% url 'timetable_request_list' %}">My requests</a>
+        {% endif %}
         <span class="spacer"></span>
-        {% if user.is_authenticated %}<span class="who">{{ user.get_username }}</span>{% endif %}
+        {% if user.is_authenticated %}
+            <span class="who">{{ user.get_username }}</span>
+            {# Logging out must be a POST (GET logout is not allowed in current Django). #}
+            <form class="nav-form" method="post" action="{% url 'logout' %}">
+                {% csrf_token %}
+                <button type="submit">Log out</button>
+            </form>
+        {% else %}
+            <a href="{% url 'login' %}">Log in</a>
+        {% endif %}
     </nav>
     <main>
         {% if messages %}
