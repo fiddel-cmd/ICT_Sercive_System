@@ -46,7 +46,7 @@ class LoginPageTests(TestCase):
         response = self.client.get(reverse('login'))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'Login')
+        self.assertContains(response, 'Log in')
         self.assertContains(response, 'Register here')
 
     def test_register_page_renders(self):

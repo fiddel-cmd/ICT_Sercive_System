@@ -1,7 +1,19 @@
 from django.contrib import admin, messages
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.shortcuts import redirect
+from django.template.response import TemplateResponse
+from django.urls import path
 
 from . import permissions
+from .room_import import (
+    PdfImportError,
+    RoomImportFormSet,
+    RoomPdfUploadForm,
+    apply_room_import,
+    initial_rows,
+    mark_existing,
+    parse_rooms_from_pdf,
+)
 from .models import (
     Programme,
     Room,
@@ -23,6 +35,65 @@ class RoomAdmin(admin.ModelAdmin):
     list_display = ('code', 'name', 'building', 'capacity', 'is_active')
     list_filter = ('is_active', 'building')
     search_fields = ('code', 'name', 'building')
+    change_list_template = 'admin/timetable_requests/room/change_list.html'
+
+    def get_urls(self):
+        custom_urls = [
+            path(
+                'import-pdf/',
+                self.admin_site.admin_view(self.import_pdf_view),
+                name='timetable_requests_room_import_pdf',
+            ),
+        ]
+        return custom_urls + super().get_urls()
+
+    def import_pdf_view(self, request):
+        """Upload a UniTime room timetable PDF, review the rooms found, then import."""
+        if not (self.has_add_permission(request) and self.has_change_permission(request)):
+            raise PermissionDenied
+
+        context = {
+            **self.admin_site.each_context(request),
+            'opts': self.model._meta,
+            'title': 'Import rooms from PDF',
+        }
+        changelist_url = 'admin:timetable_requests_room_changelist'
+
+        if request.method == 'POST' and 'confirm' in request.POST:
+            # Step 2: the reviewed rows are submitted back.
+            formset = RoomImportFormSet(request.POST, prefix='rooms')
+            if formset.is_valid():
+                created, updated = apply_room_import(formset)
+                if created or updated:
+                    self.message_user(
+                        request,
+                        f'Imported rooms: {created} created, {updated} updated.',
+                        level=messages.SUCCESS,
+                    )
+                else:
+                    self.message_user(request, 'No rooms were ticked, so nothing was imported.', level=messages.WARNING)
+                return redirect(changelist_url)
+            mark_existing(formset)
+            context['formset'] = formset
+
+        elif request.method == 'POST':
+            # Step 1: read the uploaded PDF and show a preview.
+            upload_form = RoomPdfUploadForm(request.POST, request.FILES)
+            if upload_form.is_valid():
+                try:
+                    parsed = parse_rooms_from_pdf(upload_form.cleaned_data['pdf'])
+                except PdfImportError as exc:
+                    upload_form.add_error('pdf', str(exc))
+                else:
+                    formset = RoomImportFormSet(initial=initial_rows(parsed), prefix='rooms')
+                    mark_existing(formset)
+                    context['formset'] = formset
+            context['upload_form'] = upload_form
+
+        if 'formset' not in context:
+            context.setdefault('upload_form', RoomPdfUploadForm())
+
+        return TemplateResponse(request, 'admin/timetable_requests/room/import_pdf.html', context)
 
 
 @admin.register(StaffProgrammeAssignment)

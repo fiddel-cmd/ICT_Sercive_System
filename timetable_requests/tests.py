@@ -717,3 +717,312 @@ class MyRequestsTests(BaseTimetableTestCase):
         self.mine.start_review(self.manager)
         self.mine.reject(self.manager, note='No rooms free.')
         self.assertNotContains(self.client.get(self.list_url), self.cancel_url(self.mine))
+
+
+# ---------------------------------------------------------------------------
+# Login and logout
+# ---------------------------------------------------------------------------
+
+from django.test import override_settings  # noqa: E402
+
+
+@override_settings(
+    LOGIN_URL='login',
+    LOGIN_REDIRECT_URL='timetable_request_home',
+    LOGOUT_REDIRECT_URL='login',
+)
+class AuthFlowTests(BaseTimetableTestCase):
+    def test_login_page_renders(self):
+        response = self.client.get(reverse('login'))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Username')
+        self.assertContains(response, 'Password')
+
+    def test_valid_login_redirects_to_home(self):
+        response = self.client.post(
+            reverse('login'), {'username': 'lecturer1', 'password': 'secret12345'}
+        )
+        self.assertRedirects(response, reverse('timetable_request_home'))
+        self.assertEqual(int(self.client.session['_auth_user_id']), self.user.pk)
+
+    def test_login_follows_next_parameter(self):
+        target = reverse('timetable_request_list')
+        response = self.client.post(
+            reverse('login'),
+            {'username': 'lecturer1', 'password': 'secret12345', 'next': target},
+        )
+        self.assertRedirects(response, target)
+
+    def test_login_ignores_external_next_url(self):
+        response = self.client.post(
+            reverse('login'),
+            {'username': 'lecturer1', 'password': 'secret12345', 'next': 'https://evil.example.com/'},
+        )
+        self.assertRedirects(response, reverse('timetable_request_home'))
+
+    def test_wrong_password_shows_error_and_does_not_log_in(self):
+        response = self.client.post(reverse('login'), {'username': 'lecturer1', 'password': 'wrong'})
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.context['form'].non_field_errors())
+        self.assertNotIn('_auth_user_id', self.client.session)
+
+    def test_protected_page_redirects_anonymous_to_login_with_next(self):
+        url = reverse('timetable_request_list')
+        response = self.client.get(url)
+        self.assertRedirects(response, f"{reverse('login')}?next={url}")
+
+    def test_login_page_tells_user_to_log_in_when_redirected(self):
+        response = self.client.get(f"{reverse('login')}?next={reverse('timetable_request_list')}")
+        self.assertContains(response, 'Please log in to continue')
+
+    def test_logout_via_post_ends_session_and_redirects_to_login(self):
+        self.client.force_login(self.user)
+        response = self.client.post(reverse('logout'))
+        self.assertRedirects(response, reverse('login'))
+        self.assertNotIn('_auth_user_id', self.client.session)
+
+    def test_logout_via_get_is_not_allowed(self):
+        self.client.force_login(self.user)
+        self.assertEqual(self.client.get(reverse('logout')).status_code, 405)
+        self.assertIn('_auth_user_id', self.client.session)
+
+    def test_navigation_adapts_to_login_state(self):
+        anonymous = self.client.get(reverse('timetable_request_home'))
+        self.assertContains(anonymous, 'Log in')
+        self.assertNotContains(anonymous, 'My requests')
+        self.assertNotContains(anonymous, 'Log out')
+
+        self.client.force_login(self.user)
+        logged_in = self.client.get(reverse('timetable_request_home'))
+        self.assertContains(logged_in, 'Log out')
+        self.assertContains(logged_in, 'My requests')
+        self.assertContains(logged_in, 'lecturer1')
+
+
+# ---------------------------------------------------------------------------
+# Room import from a UniTime PDF
+# ---------------------------------------------------------------------------
+
+from django.core.files.uploadedfile import SimpleUploadedFile  # noqa: E402
+from io import BytesIO  # noqa: E402
+
+from .room_import import PdfImportError, parse_rooms_from_pdf  # noqa: E402
+
+
+def make_pdf(lines):
+    """Build a minimal one-page PDF whose text lines are `lines` (no extra libraries needed)."""
+
+    def esc(text):
+        return text.replace('\\', '\\\\').replace('(', '\\(').replace(')', '\\)')
+
+    y = 800
+    parts = []
+    for line in lines:
+        parts.append(f'BT /F1 10 Tf 40 {y} Td ({esc(line)}) Tj ET')
+        y -= 14
+    stream = '\n'.join(parts).encode('latin-1')
+
+    objects = [
+        b'<< /Type /Catalog /Pages 2 0 R >>',
+        b'<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+        b'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R '
+        b'/Resources << /Font << /F1 5 0 R >> >> >>',
+        b'<< /Length %d >>\nstream\n' % len(stream) + stream + b'\nendstream',
+        b'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    ]
+    out = b'%PDF-1.4\n'
+    offsets = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += b'%d 0 obj\n' % number + body + b'\nendobj\n'
+    xref_at = len(out)
+    out += b'xref\n0 %d\n' % (len(objects) + 1) + b'0000000000 65535 f \n'
+    out += b''.join(b'%010d 00000 n \n' % offset for offset in offsets)
+    out += b'trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF' % (len(objects) + 1, xref_at)
+    return out
+
+
+UNITIME_LINES = [
+    'CB LT 1', '(150, 40.00)', 'Monday', 'Tuesday', 'BICS ICS 4204 Lec 2', '8:15a - 10:15a',
+    'CB LT 2', '(155, 37.00)', 'Monday', 'Wednesday',
+    'CB LT 1', '(150, 40.00)',  # the same room repeated further on
+]
+
+
+class RoomPdfParserTests(TestCase):
+    def parse(self, lines):
+        return parse_rooms_from_pdf(BytesIO(make_pdf(lines)))
+
+    def test_extracts_rooms_with_capacity(self):
+        rooms = self.parse(UNITIME_LINES)
+        self.assertEqual([r.code for r in rooms], ['CB LT 1', 'CB LT 2'])
+        self.assertEqual([r.capacity for r in rooms], [150, 155])
+
+    def test_splits_building_and_name(self):
+        room = self.parse(UNITIME_LINES)[0]
+        self.assertEqual(room.building, 'CB')
+        self.assertEqual(room.name, 'LT 1')
+
+    def test_two_word_label_has_no_building(self):
+        room = self.parse(['Hall A', '(80, 20.00)'])[0]
+        self.assertEqual((room.building, room.name, room.code), ('', 'Hall A', 'Hall A'))
+
+    def test_repeated_rooms_are_listed_once(self):
+        self.assertEqual(len(self.parse(UNITIME_LINES)), 2)
+
+    def test_pdf_without_rooms_is_rejected(self):
+        with self.assertRaises(PdfImportError) as ctx:
+            self.parse(['Just some text', 'with no room headers'])
+        self.assertIn('No rooms were found', str(ctx.exception))
+
+    def test_pdf_without_text_is_reported_as_scanned(self):
+        with self.assertRaises(PdfImportError) as ctx:
+            parse_rooms_from_pdf(BytesIO(make_pdf([])))
+        self.assertIn('scanned', str(ctx.exception))
+
+    def test_garbage_file_is_rejected(self):
+        with self.assertRaises(PdfImportError):
+            parse_rooms_from_pdf(BytesIO(b'%PDF-1.4 this is not really a pdf'))
+
+
+class RoomPdfImportAdminTests(BaseTimetableTestCase):
+    def setUp(self):
+        super().setUp()
+        self.admin_user = User.objects.create_superuser(
+            username='admin1', email='admin@example.com', password='secret12345'
+        )
+        self.client.force_login(self.admin_user)
+        self.url = reverse('admin:timetable_requests_room_import_pdf')
+
+    def upload(self, lines=UNITIME_LINES, name='rooms.pdf', content=None):
+        data = content if content is not None else make_pdf(lines)
+        return self.client.post(
+            self.url, {'pdf': SimpleUploadedFile(name, data, content_type='application/pdf')}
+        )
+
+    def confirm_payload(self, rows):
+        """rows: list of dicts with code/name/building/capacity and optional include."""
+        payload = {
+            'confirm': 'Import selected rooms',
+            'rooms-TOTAL_FORMS': str(len(rows)),
+            'rooms-INITIAL_FORMS': '0',
+            'rooms-MIN_NUM_FORMS': '0',
+            'rooms-MAX_NUM_FORMS': '2000',
+        }
+        for index, row in enumerate(rows):
+            for field in ('code', 'name', 'building', 'capacity'):
+                payload[f'rooms-{index}-{field}'] = row.get(field, '')
+            if row.get('include'):
+                payload[f'rooms-{index}-include'] = 'on'
+        return payload
+
+    def test_changelist_has_import_button(self):
+        response = self.client.get(reverse('admin:timetable_requests_room_changelist'))
+        self.assertContains(response, 'Import from PDF')
+
+    def test_upload_page_renders(self):
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Read PDF')
+
+    def test_upload_shows_preview_without_saving(self):
+        before = Room.objects.count()
+        response = self.upload()
+        self.assertContains(response, 'CB LT 1')
+        self.assertContains(response, 'CB LT 2')
+        self.assertContains(response, 'Import selected rooms')
+        self.assertEqual(Room.objects.count(), before)
+
+    def test_preview_flags_existing_rooms_and_leaves_them_unticked(self):
+        Room.objects.create(code='CB LT 1', name='Old name', capacity=10)
+        response = self.upload()
+        self.assertContains(response, 'Already exists')
+        rows = {f['code'].value(): f['include'].value() for f in response.context['formset'].forms}
+        self.assertFalse(rows['CB LT 1'])
+        self.assertTrue(rows['CB LT 2'])
+
+    def test_confirm_creates_only_ticked_rooms(self):
+        response = self.client.post(
+            self.url,
+            self.confirm_payload([
+                {'code': 'CB LT 1', 'name': 'LT 1', 'building': 'CB', 'capacity': '150', 'include': True},
+                {'code': 'CB LT 2', 'name': 'LT 2', 'building': 'CB', 'capacity': '155'},
+            ]),
+        )
+        self.assertRedirects(response, reverse('admin:timetable_requests_room_changelist'))
+        room = Room.objects.get(code='CB LT 1')
+        self.assertEqual((room.building, room.name, room.capacity), ('CB', 'LT 1', 150))
+        self.assertFalse(Room.objects.filter(code='CB LT 2').exists())
+
+    def test_confirm_updates_existing_room_when_ticked(self):
+        Room.objects.create(code='CB LT 1', name='Old', building='X', capacity=10)
+        self.client.post(
+            self.url,
+            self.confirm_payload([
+                {'code': 'CB LT 1', 'name': 'LT 1', 'building': 'CB', 'capacity': '150', 'include': True},
+            ]),
+        )
+        room = Room.objects.get(code='CB LT 1')
+        self.assertEqual((room.name, room.building, room.capacity), ('LT 1', 'CB', 150))
+        self.assertEqual(Room.objects.filter(code='CB LT 1').count(), 1)
+
+    def test_unticked_existing_room_is_untouched(self):
+        Room.objects.create(code='CB LT 1', name='Keep me', capacity=10)
+        self.client.post(
+            self.url,
+            self.confirm_payload([{'code': 'CB LT 1', 'name': 'Changed', 'capacity': '999'}]),
+        )
+        room = Room.objects.get(code='CB LT 1')
+        self.assertEqual((room.name, room.capacity), ('Keep me', 10))
+
+    def test_duplicate_codes_are_rejected_and_nothing_is_saved(self):
+        before = Room.objects.count()
+        response = self.client.post(
+            self.url,
+            self.confirm_payload([
+                {'code': 'ZZ 1', 'capacity': '10', 'include': True},
+                {'code': 'zz 1', 'capacity': '20', 'include': True},
+            ]),
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'same room code')
+        self.assertEqual(Room.objects.count(), before)
+
+    def test_invalid_capacity_is_rejected(self):
+        before = Room.objects.count()
+        response = self.client.post(
+            self.url, self.confirm_payload([{'code': 'ZZ 1', 'capacity': '-5', 'include': True}])
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(Room.objects.count(), before)
+
+    def test_nothing_ticked_imports_nothing(self):
+        before = Room.objects.count()
+        response = self.client.post(self.url, self.confirm_payload([{'code': 'ZZ 1', 'capacity': '10'}]), follow=True)
+        self.assertContains(response, 'nothing was imported')
+        self.assertEqual(Room.objects.count(), before)
+
+    def test_non_pdf_upload_is_rejected(self):
+        response = self.upload(name='rooms.txt', content=b'hello')
+        self.assertContains(response, 'Please upload a .pdf file')
+
+    def test_fake_pdf_extension_is_rejected(self):
+        response = self.upload(name='rooms.pdf', content=b'not really a pdf')
+        self.assertContains(response, 'does not look like a PDF')
+
+    def test_pdf_without_rooms_shows_error(self):
+        response = self.upload(lines=['Nothing useful here'])
+        self.assertContains(response, 'No rooms were found')
+
+    def test_staff_without_permissions_cannot_import(self):
+        staff = User.objects.create_user(username='staff1', password='secret12345', is_staff=True)
+        self.client.force_login(staff)
+        self.assertEqual(self.client.get(self.url).status_code, 403)
+        self.assertEqual(self.upload().status_code, 403)
+        self.assertFalse(Room.objects.filter(code='CB LT 1').exists())
+
+    def test_anonymous_user_is_redirected_to_admin_login(self):
+        self.client.logout()
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 302)
+        self.assertIn('login', response['Location'])

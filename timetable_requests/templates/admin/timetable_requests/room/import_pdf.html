@@ -1,0 +1,74 @@
+{% extends "admin/base_site.html" %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+    <a href="{% url 'admin:index' %}">Home</a> &rsaquo;
+    <a href="{% url 'admin:app_list' app_label=opts.app_label %}">{{ opts.app_config.verbose_name }}</a> &rsaquo;
+    <a href="{% url 'admin:timetable_requests_room_changelist' %}">{{ opts.verbose_name_plural|capfirst }}</a> &rsaquo;
+    Import from PDF
+</div>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+{% if formset %}
+    <p>
+        Review the rooms found in the PDF. Tick the rows to import and correct any value first.
+        Rooms that already exist start unticked; ticking one updates its name, building and capacity.
+    </p>
+
+    <form method="post">
+        {% csrf_token %}
+        {{ formset.management_form }}
+
+        {% if formset.non_form_errors %}
+            <ul class="errorlist">
+                {% for error in formset.non_form_errors %}<li>{{ error }}</li>{% endfor %}
+            </ul>
+        {% endif %}
+
+        <div class="module">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Import</th>
+                        <th>Code</th>
+                        <th>Name</th>
+                        <th>Building</th>
+                        <th>Capacity</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for form in formset %}
+                        <tr>
+                            <td>{{ form.include }}</td>
+                            <td>{{ form.code.errors }}{{ form.code }}</td>
+                            <td>{{ form.name.errors }}{{ form.name }}</td>
+                            <td>{{ form.building.errors }}{{ form.building }}</td>
+                            <td>{{ form.capacity.errors }}{{ form.capacity }}</td>
+                            <td>{% if form.is_existing %}Already exists{% else %}New{% endif %}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <p>
+            <input type="submit" name="confirm" value="Import selected rooms" class="default">
+            <a href="{% url 'admin:timetable_requests_room_import_pdf' %}">Start over</a>
+        </p>
+    </form>
+{% else %}
+    <p>
+        Upload a room timetable exported from UniTime. Each room's name and capacity are read from the PDF.
+        You can review everything before anything is saved.
+    </p>
+    <form method="post" enctype="multipart/form-data">
+        {% csrf_token %}
+        {{ upload_form.as_p }}
+        <input type="submit" value="Read PDF" class="default">
+    </form>
+{% endif %}
+</div>
+{% endblock %}
