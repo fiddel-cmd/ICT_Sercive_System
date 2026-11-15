@@ -36,6 +36,7 @@
         {% if user.is_authenticated %}
             <a href="{% url 'timetable_request_create' %}">Submit a request</a>
             <a href="{% url 'timetable_request_list' %}">My requests</a>
+            {% if user.programme_assignments.exists or user.is_superuser %}<a href="{% url 'timetable_review_queue' %}">Review queue</a>{% endif %}
         {% endif %}
         <span class="spacer"></span>
         {% if user.is_authenticated %}
