@@ -42,4 +42,22 @@ class TimetableRequestForm(forms.ModelForm):
         self.fields['programme'].queryset = permissions.submittable_programmes(user)
         self.fields['original_room'].queryset = Room.objects.filter(is_active=True)
         self.fields['preferred_alternative_room'].queryset = Room.objects.filter(is_active=True)
-        
+
+
+class ReviewNoteForm(forms.Form):
+    """A required note, used for rejecting a request or requesting clarification."""
+
+    note = forms.CharField(widget=forms.Textarea(attrs={'rows': 3}), max_length=2000)
+
+    def clean_note(self):
+        note = self.cleaned_data['note'].strip()
+        if not note:
+            raise forms.ValidationError('This cannot be empty.')
+        return note
+
+
+class SelectRoomForm(forms.Form):
+    room = forms.ModelChoiceField(queryset=Room.objects.filter(is_active=True))
+    notes = forms.CharField(
+        widget=forms.Textarea(attrs={'rows': 2}), max_length=2000, required=False
+    )
