@@ -105,6 +105,22 @@ def can_view(user, timetable_request):
     return can_cancel(user, timetable_request) or can_review(user, timetable_request)
 
 
+def reviewable_requests(user):
+    """Requests in programmes where this user is an active manager/administrator."""
+    from .models import TimetableRequest
+
+    queryset = TimetableRequest.objects.all()
+    if not _is_authenticated(user):
+        return queryset.none()
+    if user.is_superuser:
+        return queryset
+
+    reviewed_programmes = user.programme_assignments.filter(
+        is_active=True, role__in=_review_roles()
+    ).values('programme_id')
+    return queryset.filter(programme_id__in=reviewed_programmes)
+
+
 def visible_requests(user):
     """Requests this user may see: their own, plus those in programmes they review."""
     from .models import TimetableRequest
