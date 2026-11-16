@@ -1,0 +1,40 @@
+{% extends "timetable_requests/base.html" %}
+
+{% block title %}Review Queue{% endblock %}
+
+{% block content %}
+    <h1>Review queue</h1>
+
+    <form method="get">
+        <label for="status-filter">Status</label>
+        <select name="status" id="status-filter" onchange="this.form.submit()">
+            <option value="">All</option>
+            {% for value, label in status_choices %}
+                <option value="{{ value }}" {% if value == selected_status %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+        </select>
+    </form>
+
+    {% if timetable_requests %}
+        <table>
+            <thead>
+                <tr><th>Request</th><th>Programme</th><th>Type</th><th>Requester</th><th>Lecture</th><th>Status</th><th></th></tr>
+            </thead>
+            <tbody>
+                {% for item in timetable_requests %}
+                    <tr>
+                        <td>{{ item.title_or_subject }}</td>
+                        <td>{{ item.programme.code }}</td>
+                        <td>{{ item.get_request_type_display }}</td>
+                        <td>{{ item.requester }}</td>
+                        <td>{{ item.lecture_date|date:"j M Y" }}</td>
+                        <td><span class="badge badge-{{ item.status }}">{{ item.get_status_display }}</span></td>
+                        <td><a href="{% url 'timetable_request_detail' item.pk %}">Open</a></td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    {% else %}
+        <p>No requests to review.</p>
+    {% endif %}
+{% endblock %}

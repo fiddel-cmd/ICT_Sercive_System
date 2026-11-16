@@ -1,0 +1,111 @@
+{% extends "timetable_requests/base.html" %}
+
+{% block title %}{{ timetable_request.title_or_subject }}{% endblock %}
+
+{% block content %}
+    <p><a href="{% url 'timetable_review_queue' %}">&larr; Back to review queue</a></p>
+
+    <h1>{{ timetable_request.title_or_subject }}</h1>
+    <p>
+        <span class="badge badge-{{ timetable_request.status }}">{{ timetable_request.get_status_display }}</span>
+        &middot; {{ timetable_request.programme.code }}
+        &middot; {{ timetable_request.get_request_type_display }}
+        &middot; submitted by {{ timetable_request.requester }}
+    </p>
+
+    <h2>Lecture details</h2>
+    <table>
+        <tr><th>Course</th><td>{{ timetable_request.course_code }} &mdash; {{ timetable_request.course_name }}</td></tr>
+        <tr><th>Date</th><td>{{ timetable_request.lecture_date|date:"j M Y" }}</td></tr>
+        <tr><th>Time</th><td>{{ timetable_request.lecture_start_time|time:"H:i" }}&ndash;{{ timetable_request.lecture_end_time|time:"H:i" }}</td></tr>
+        <tr><th>Original room</th><td>{{ timetable_request.original_room|default:"&mdash;" }}</td></tr>
+        <tr><th>Preferred alternative</th><td>{{ timetable_request.preferred_alternative_room|default:"&mdash;" }}</td></tr>
+        {% if timetable_request.proposed_date %}
+            <tr><th>Proposed date</th><td>{{ timetable_request.proposed_date|date:"j M Y" }}</td></tr>
+            <tr><th>Proposed time</th><td>{{ timetable_request.proposed_start_time|time:"H:i" }}&ndash;{{ timetable_request.proposed_end_time|time:"H:i" }}</td></tr>
+        {% endif %}
+        <tr><th>Reason</th><td>{{ timetable_request.reason }}</td></tr>
+        {% if timetable_request.alternative_room_selected %}
+            <tr><th>Room selected</th><td>{{ timetable_request.alternative_room_selected }} &mdash; {{ timetable_request.alternative_room_notes }}</td></tr>
+        {% endif %}
+        {% if timetable_request.review_notes %}
+            <tr><th>Review notes</th><td>{{ timetable_request.review_notes }}</td></tr>
+        {% endif %}
+    </table>
+
+    {% if can_review or can_confirm or can_cancel %}
+        <h2>Actions</h2>
+
+        {% if can_review and timetable_request.status == 'pending_review' %}
+            <form class="inline" method="post" action="{% url 'timetable_request_start_review' timetable_request.pk %}">
+                {% csrf_token %}<button type="submit">Start review</button>
+            </form>
+        {% endif %}
+
+        {% if can_review and timetable_request.status == 'needs_clarification' %}
+            <form method="post" action="{% url 'timetable_request_receive_clarification' timetable_request.pk %}">
+                {% csrf_token %}
+                <label>Clarification received<br>{{ clarify_form.note }}</label>
+                <button type="submit">Back to review</button>
+            </form>
+        {% endif %}
+
+        {% if can_review and timetable_request.status == 'under_review' %}
+            <form method="post" action="{% url 'timetable_request_select_room' timetable_request.pk %}">
+                {% csrf_token %}
+                <label>Select room<br>{{ room_form.room }}</label>
+                <label>Notes<br>{{ room_form.notes }}</label>
+                <button type="submit">Select room</button>
+            </form>
+
+            <form method="post" action="{% url 'timetable_request_clarify' timetable_request.pk %}">
+                {% csrf_token %}
+                <label>Request clarification<br>{{ clarify_form.note }}</label>
+                <button type="submit">Request clarification</button>
+            </form>
+        {% endif %}
+
+        {% if can_review and timetable_request.status in 'under_review,approved_pending_update' %}
+            <form class="inline" method="post" action="{% url 'timetable_request_approve' timetable_request.pk %}">
+                {% csrf_token %}<button type="submit">Approve</button>
+            </form>
+        {% endif %}
+
+        {% if can_review and timetable_request.status in 'pending_review,under_review,needs_clarification' %}
+            <form method="post" action="{% url 'timetable_request_reject' timetable_request.pk %}">
+                {% csrf_token %}
+                <label>Reject, with a reason<br>{{ reject_form.note }}</label>
+                <button type="submit">Reject</button>
+            </form>
+        {% endif %}
+
+        {% if can_confirm and timetable_request.status == 'approved_pending_update' %}
+            <form class="inline" method="post" action="{% url 'timetable_request_confirm_in_unitime' timetable_request.pk %}">
+                {% csrf_token %}<button type="submit">Confirm in UniTime</button>
+            </form>
+        {% endif %}
+
+        {% if can_cancel and timetable_request.is_cancellable %}
+            <form class="inline" method="post" action="{% url 'timetable_request_cancel' timetable_request.pk %}"
+                  onsubmit="return confirm('Cancel this request?');">
+                {% csrf_token %}<button type="submit">Cancel</button>
+            </form>
+        {% endif %}
+    {% endif %}
+
+    <h2>History</h2>
+    <table>
+        <thead><tr><th>When</th><th>Action</th><th>Status change</th><th>By</th><th>Note</th></tr></thead>
+        <tbody>
+            {% for entry in history %}
+                <tr>
+                    <td>{{ entry.created_at|date:"j M Y H:i" }}</td>
+                    <td>{{ entry.get_action_display }}</td>
+                    <td>{% if entry.old_status != entry.new_status %}{{ entry.old_status }} &rarr; {{ entry.new_status }}{% endif %}</td>
+                    <td>{{ entry.performed_by|default:"&mdash;" }}</td>
+                    <td>{{ entry.note }}</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+{% endblock %}
