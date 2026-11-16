@@ -1026,3 +1026,72 @@ class RoomPdfImportAdminTests(BaseTimetableTestCase):
         response = self.client.get(self.url)
         self.assertEqual(response.status_code, 302)
         self.assertIn('login', response['Location'])
+
+
+class ReviewScreensSmokeTests(BaseTimetableTestCase):
+    def setUp(self):
+        super().setUp()
+        self.req = self.make_request()
+
+    def detail_url(self, obj=None):
+        return reverse('timetable_request_detail', args=[(obj or self.req).pk])
+
+    def test_detail_denied_for_outsider(self):
+        outsider = User.objects.create_user(username='outsider', password='x')
+        self.client.force_login(outsider)
+        self.assertEqual(self.client.get(self.detail_url()).status_code, 404)
+
+    def test_detail_visible_to_requester_and_manager(self):
+        for user in (self.user, self.manager):
+            with self.subTest(user=user):
+                self.client.force_login(user)
+                self.assertEqual(self.client.get(self.detail_url()).status_code, 200)
+
+    def test_review_queue_scoped_to_programme(self):
+        other_programme = Programme.objects.create(code='X', name='X')
+        other = self.make_request(programme=other_programme, title_or_subject='Other')
+        self.client.force_login(self.manager)
+        response = self.client.get(reverse('timetable_review_queue'))
+        self.assertContains(response, self.req.title_or_subject)
+        self.assertNotContains(response, 'Other')
+
+    def test_full_review_path_through_views(self):
+        self.client.force_login(self.manager)
+        self.client.post(reverse('timetable_request_start_review', args=[self.req.pk]))
+        self.req.refresh_from_db()
+        self.assertEqual(self.req.status, TimetableRequest.STATUS_UNDER_REVIEW)
+
+        self.client.post(
+            reverse('timetable_request_select_room', args=[self.req.pk]),
+            {'room': self.other_room.pk, 'notes': 'closest free room'},
+        )
+        self.req.refresh_from_db()
+        self.assertEqual(self.req.alternative_room_selected, self.other_room)
+
+        self.client.post(reverse('timetable_request_approve', args=[self.req.pk]))
+        self.req.refresh_from_db()
+        self.assertEqual(self.req.status, TimetableRequest.STATUS_APPROVED_PENDING_UPDATE)
+
+        self.client.post(reverse('timetable_request_confirm_in_unitime', args=[self.req.pk]))
+        self.req.refresh_from_db()
+        self.assertEqual(self.req.status, TimetableRequest.STATUS_CONFIRMED_IN_UNITIME)
+
+    def test_reject_requires_note_via_view(self):
+        self.req.start_review(self.manager)
+        self.client.force_login(self.manager)
+        response = self.client.post(
+            reverse('timetable_request_reject', args=[self.req.pk]), {'note': ''}, follow=True
+        )
+        self.assertContains(response, 'provide a reason')
+        self.req.refresh_from_db()
+        self.assertEqual(self.req.status, TimetableRequest.STATUS_UNDER_REVIEW)
+
+    def test_lecturer_cannot_approve_via_view(self):
+        self.req.start_review(self.manager)
+        self.client.force_login(self.user)
+        response = self.client.post(
+            reverse('timetable_request_approve', args=[self.req.pk]), follow=True
+        )
+        self.assertContains(response, 'Only a timetable manager')
+        self.req.refresh_from_db()
+        self.assertEqual(self.req.status, TimetableRequest.STATUS_UNDER_REVIEW)
