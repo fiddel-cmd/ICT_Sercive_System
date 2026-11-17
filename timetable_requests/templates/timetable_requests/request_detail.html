@@ -87,7 +87,7 @@
 
         {% if can_cancel and timetable_request.is_cancellable %}
             <form class="inline" method="post" action="{% url 'timetable_request_cancel' timetable_request.pk %}"
-                  onsubmit="return confirm('Cancel this request?');">
+                onsubmit="return confirm('Cancel this request?');">
                 {% csrf_token %}<button type="submit">Cancel</button>
             </form>
         {% endif %}

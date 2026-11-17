@@ -74,7 +74,7 @@ class Migration(migrations.Migration):
             field=models.DateTimeField(auto_now_add=True),
         ),
         migrations.AlterField(
-            model_name='timetablerequest',
+            model_name='timetablerequest',  
             name='alternative_room_selected',
             field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='selected_room_requests', to='timetable_requests.room'),
         ),

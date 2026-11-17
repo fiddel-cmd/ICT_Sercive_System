@@ -1,4 +1,4 @@
-from django.urls import path
+from django.urls import path ,include
 
 from . import views
 
@@ -25,4 +25,5 @@ urlpatterns = [
         views.request_confirm_in_unitime,
         name='timetable_request_confirm_in_unitime',
     ),
+    path('accounts/', include('django.contrib.auth.urls')),
 ]
