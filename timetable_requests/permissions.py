@@ -105,6 +105,20 @@ def can_view(user, timetable_request):
     return can_cancel(user, timetable_request) or can_review(user, timetable_request)
 
 
+def landing_url_name(user):
+    """Where a user should land after logging in, or when they revisit the home page."""
+    if not _is_authenticated(user):
+        return 'timetable_request_home'
+    if user.is_superuser:
+        return 'admin:index'
+    A = _roles()
+    if user.programme_assignments.filter(is_active=True, role__in=_review_roles()).exists():
+        return 'timetable_review_queue'
+    if user.programme_assignments.filter(is_active=True, role=A.ROLE_LECTURER).exists():
+        return 'timetable_request_list'
+    return 'timetable_request_home'
+
+
 def reviewable_requests(user):
     """Requests in programmes where this user is an active manager/administrator."""
     from .models import TimetableRequest
