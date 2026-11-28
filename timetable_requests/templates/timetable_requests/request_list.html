@@ -30,7 +30,7 @@
                         <td>
                             {% if item.is_cancellable %}
                                 <form class="inline" method="post" action="{% url 'timetable_request_cancel' item.pk %}"
-                                      onsubmit="return confirm('Cancel this request?');">
+                                    onsubmit="return confirm('Cancel this request?');">
                                     {% csrf_token %}
                                     <button type="submit">Cancel</button>
                                 </form>
