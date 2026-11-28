@@ -1,12 +1,52 @@
 {% extends "timetable_requests/base.html" %}
 
-{% block title %}Timetable Requests{% endblock %}
+{% block title %}Timetable Request Portal{% endblock %}
 
 {% block content %}
-    <h1>Timetable Requests</h1>
-    <p>Request a room change, a makeup class or a timetable adjustment, and follow its progress.</p>
-    <p>
-        <a href="{% url 'timetable_request_create' %}">Submit a new request</a> &middot;
-        <a href="{% url 'timetable_request_list' %}">View my requests</a>
-    </p>
+    <style>
+        .hero { display: flex; justify-content: space-between; align-items: flex-start; gap: 2rem; margin-bottom: 2.5rem; flex-wrap: wrap; }
+        .hero h1 { font-size: 2.1rem; margin: 0 0 .6rem; }
+        .hero p { color: var(--muted); max-width: 40rem; margin: 0; font-size: 1.02rem; }
+        .cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1.25rem; }
+        @media (max-width: 720px) { .cards { grid-template-columns: 1fr; } }
+        .card { background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 1.4rem; }
+        .card .step { color: var(--brand); font-weight: 700; font-size: .85rem; }
+        .card h3 { margin: .35rem 0 .5rem; font-size: 1.05rem; }
+        .card p { margin: 0; color: var(--muted); font-size: .92rem; line-height: 1.45; }
+    </style>
+
+    <div class="hero">
+        <div>
+            <h1>Timetable Request Portal</h1>
+            <p>Submit room change, makeup class, and schedule adjustment requests with programme-scoped review and UniTime confirmation tracking.</p>
+        </div>
+        {% if user.is_authenticated %}
+            <a href="{% url 'post_login_router' %}" class="btn">Go to my dashboard</a>
+        {% else %}
+            <a href="{% url 'login' %}" class="btn">Log in to get started</a>
+        {% endif %}
+    </div>
+
+    <div class="cards">
+        <div class="card">
+            <div class="step">01</div>
+            <h3>Submit Request</h3>
+            <p>Assigned lecturers log a room change, makeup class, or timetable adjustment.</p>
+        </div>
+        <div class="card">
+            <div class="step">02</div>
+            <h3>Review &amp; Clarify</h3>
+            <p>Programme administrators or timetable managers review and assign an alternative room.</p>
+        </div>
+        <div class="card">
+            <div class="step">03</div>
+            <h3>Approve Decision</h3>
+            <p>Approved requests move to pending update with full attribution and audit records.</p>
+        </div>
+        <div class="card">
+            <div class="step">04</div>
+            <h3>Confirm in UniTime</h3>
+            <p>Timetable managers update the master schedule in UniTime and record final confirmation.</p>
+        </div>
+    </div>
 {% endblock %}
