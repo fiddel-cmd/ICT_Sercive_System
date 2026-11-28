@@ -1,4 +1,4 @@
-<!doctype html>
+doctype html>
 <html lang="en">
 <head>
     <meta charset="utf-8">
@@ -28,6 +28,7 @@
         .auth-card p { margin: .75rem 0; }
         .auth-card input[type=text], .auth-card input[type=password] { width: 100%; padding: .5rem; box-sizing: border-box; }
         .errorlist { color: #b91c1c; list-style: none; padding: 0; margin: .25rem 0; }
+
     </style>
 </head>
 <body>
@@ -37,7 +38,7 @@
             <a href="{% url 'timetable_request_create' %}">Submit a request</a>
             <a href="{% url 'timetable_request_list' %}">My requests</a>
             {% if user.programme_assignments.exists or user.is_superuser %}<a href="{% url 'timetable_review_queue' %}">Review queue</a>{% endif %}
-        {% endif %}
+        {% endif %}{# {% %}this are used to check the logic #}
         <span class="spacer"></span>
         {% if user.is_authenticated %}
             <span class="who">{{ user.get_username }}</span>
