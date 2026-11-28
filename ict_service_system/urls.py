@@ -17,9 +17,11 @@ Including another URLconf
 from django.contrib import admin
 from django.urls import include, path
 from rooms.views import  register_page, study_room_list
+from django.views.generic import RedirectView
 
 urlpatterns = [
     path('admin/', admin.site.urls),
+    path('', RedirectView.as_view(pattern_name ='timetable_request_home')),
     path('', study_room_list, name='home'),
     path('register/', register_page, name='register'),
     path('rooms/', study_room_list, name='study_room_list'),
