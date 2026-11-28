@@ -1,9 +1,11 @@
-from django.urls import path ,include
+from django.urls import path, include
 
 from . import views
 
 urlpatterns = [
     path('', views.request_home, name='timetable_request_home'),
+    path('start/', views.post_login_router, name='post_login_router'),
+    path('accounts/', include('django.contrib.auth.urls')),
     path('new/', views.request_create, name='timetable_request_create'),
     path('mine/', views.request_list, name='timetable_request_list'),
     path('<int:pk>/cancel/', views.request_cancel, name='timetable_request_cancel'),
@@ -25,5 +27,4 @@ urlpatterns = [
         views.request_confirm_in_unitime,
         name='timetable_request_confirm_in_unitime',
     ),
-    path('accounts/', include('django.contrib.auth.urls')),
 ]
