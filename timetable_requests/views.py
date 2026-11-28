@@ -17,6 +17,12 @@ def request_home(request):
 
 
 @login_required
+def post_login_router(request):
+    """Where LOGIN_REDIRECT_URL sends everyone; sorts them to their own landing page."""
+    return redirect(permissions.landing_url_name(request.user))
+
+
+@login_required
 def request_create(request):
     # Users who are not lecturers on any programme cannot submit requests.
     if not permissions.submittable_programmes(request.user).exists():
