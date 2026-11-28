@@ -1095,3 +1095,50 @@ class ReviewScreensSmokeTests(BaseTimetableTestCase):
         self.assertContains(response, 'Only a timetable manager')
         self.req.refresh_from_db()
         self.assertEqual(self.req.status, TimetableRequest.STATUS_UNDER_REVIEW)
+
+
+class PostLoginRoutingTests(BaseTimetableTestCase):
+    def setUp(self):
+        super().setUp()
+        self.admin_user = User.objects.create_superuser(
+            username='admin1', email='admin@example.com', password='secret12345'
+        )
+        self.outsider = User.objects.create_user(username='outsider', password='secret12345')
+
+    def router_url(self):
+        return reverse('post_login_router')
+
+    def test_superuser_routed_to_admin(self):
+        self.client.force_login(self.admin_user)
+        response = self.client.get(self.router_url())
+        self.assertRedirects(response, reverse('admin:index'))
+
+    def test_manager_routed_to_review_queue(self):
+        self.client.force_login(self.manager)
+        response = self.client.get(self.router_url())
+        self.assertRedirects(response, reverse('timetable_review_queue'))
+
+    def test_lecturer_routed_to_my_requests(self):
+        self.client.force_login(self.user)
+        response = self.client.get(self.router_url())
+        self.assertRedirects(response, reverse('timetable_request_list'))
+
+    def test_outsider_routed_to_home(self):
+        self.client.force_login(self.outsider)
+        response = self.client.get(self.router_url())
+        self.assertRedirects(response, reverse('timetable_request_home'))
+
+    def test_anonymous_redirected_to_login_first(self):
+        response = self.client.get(self.router_url())
+        self.assertRedirects(response, f"{reverse('login')}?next={self.router_url()}")
+
+    def test_home_page_shows_login_cta_when_anonymous(self):
+        response = self.client.get(reverse('timetable_request_home'))
+        self.assertContains(response, 'Log in to get started')
+        self.assertNotContains(response, 'Go to my dashboard')
+
+    def test_home_page_shows_dashboard_cta_when_authenticated(self):
+        self.client.force_login(self.user)
+        response = self.client.get(reverse('timetable_request_home'))
+        self.assertContains(response, 'Go to my dashboard')
+        self.assertNotContains(response, 'Log in to get started')
